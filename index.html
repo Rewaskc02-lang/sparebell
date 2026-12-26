@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sparebell · School cover desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ec;color:#153b33;font:16px/1.5 system-ui}main,nav{width:min(1130px,94%);margin:auto}header{background:#123930;color:white}nav,.row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}nav{padding:19px 0}strong{font-size:23px;letter-spacing:-1px}strong i{color:#cef677;margin-right:9px}small,label,summary{font-weight:600;font-size:14px}h1{font:normal clamp(38px,5vw,68px)/1.05 Georgia;letter-spacing:-2px;margin:38px 0 10px}p{margin:0 0 22px;color:#51675f}.grid{display:grid;grid-template-columns:340px 1fr;gap:24px;margin-bottom:28px}article,section{border:1px solid #d6ddd1;border-radius:16px;background:#fff;padding:24px;min-width:0}h2{margin:0;font-size:21px;letter-spacing:-.6px}label{display:block;margin-top:18px}textarea{font:14px/1.65 monospace;width:100%;resize:vertical;border:1px solid #becac1;background:#fafbf7;border-radius:8px;padding:10px;color:inherit;margin:7px 0}button,select{font:600 14px system-ui;border:1px solid #ccd6cd;background:white;padding:10px 14px;border-radius:8px;color:inherit;cursor:pointer}button:hover{background:#e7f4cc}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #cf8016}#run{width:100%;background:#153b33;color:white;padding:15px;margin-top:14px}#run:hover{color:#cef677}.sub{font-size:13px;color:#53685f}.stats{background:#dafa98;border-radius:12px;padding:20px;margin:20px 0;display:flex;align-items:center;gap:18px;flex-wrap:wrap}.stats b{font:44px Georgia;letter-spacing:-2px}.slot{display:grid;grid-template-columns:60px 1fr 1fr;align-items:center;gap:12px;border-bottom:1px solid #e4e9e1;padding:16px 0}.period{text-align:center;background:#edf2ec;border-radius:8px;padding:10px 0;font-weight:bold}.gap{color:#993710;background:#fff1de;border-radius:8px;padding:8px}details{margin-top:22px}summary{cursor:pointer}ol{padding-left:20px;font-size:14px}#away{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}button[aria-pressed=true]{background:#ffdfc6;border-color:#bb5725;color:#863412}footer{padding-bottom:32px}#error{color:#a23412}#out{overflow-wrap:anywhere}button:disabled{opacity:.45;cursor:default}@media(max-width:850px){.grid{grid-template-columns:1fr}article,section{padding:16px}.slot{grid-template-columns:40px 1fr 1fr;gap:8px;font-size:14px}.stats{gap:10px}nav small{font-size:12px}}
+</style>
+<header><nav><strong><i>◒</i>Sparebell</strong><small>School cover desk &nbsp; / &nbsp; Runs locally</small></nav></header>
+<main><h1>Who can take the class?</h1><p>Find qualified cover for today's gaps. Mark a teacher out to replan the whole day.</p>
+<div class="grid"><article><div class="row"><h2>Day sheet</h2><button id="reset">Load example</button></div>
+<label for="classes">Uncovered lessons</label><div class="sub">Period, class, subject</div>
+<textarea id="classes" rows="5" spellcheck="false"></textarea>
+<label for="people">Available teachers</label><div class="sub">Name, subjects, free periods, cover limit<br>Separate multiple values with spaces.</div>
+<textarea id="people" rows="6" spellcheck="false"></textarea>
+<label for="goal">Planning priority</label><select id="goal"><option>Share the load</option><option>Keep classes together</option></select>
+<div id="error" role="alert"></div><button id="run">Plan cover &nbsp; →</button></article>
+<section><div class="row"><h2>Cover plan</h2><button id="export">Download roster ↓</button></div>
+<label>Mark unavailable</label><div id="away"></div><div id="out" aria-live="polite"></div></section></div>
+<footer class="sub">Sparebell &nbsp;·&nbsp; Use one word per subject. Review assignments and school policies before sharing. Refresh clears edits.</footer></main>
+<script src="planner.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+const away=new Set()
+let roster=[]
+function element(tag,text,style=''){
+ const node=document.createElement(tag)
+ node.textContent=text
+ node.className=style
+ return node
+}
+function clearPlan(){
+ $('export').disabled=true
+ $('out').textContent='Day sheet changed. Plan again to refresh.'
+ $('away').replaceChildren()
+ $('error').textContent=''
+}
+function plan(){
+ clearPlan()
+ try{
+ const {teachers,lessons}=parseSheet($('classes').value,$('people').value)
+ for(const name of away) if(!teachers.some(t=>t.name===name)) away.delete(name)
+ for(const t of teachers){
+ const button=element('button',(away.has(t.name)?'× ':'')+t.name)
+ button.setAttribute('aria-pressed',away.has(t.name))
+ button.onclick=()=>{
+ if(away.has(t.name)) away.delete(t.name)
+ else away.add(t.name)
+ plan()
+ $('away').children[teachers.indexOf(t)].focus()
+ }
+ $('away').append(button)
+ }
+ const result=solve(lessons,teachers,away,$('goal').selectedIndex)
+ const out=$('out')
+ const stats=element('div','','stats')
+ stats.append(element('b',result.covered+' / '+lessons.length),element('span','Lessons covered'),element('small',result.covered===lessons.length?'✓ All staffed':(lessons.length-result.covered)+' need review'))
+ out.replaceChildren(stats)
+ roster=[['Period','Class','Subject','Teacher']]
+ lessons.forEach((l,i)=>{
+ const row=element('div','','slot')
+ const title=element('div',l.group)
+ title.append(element('div',l.subject,'sub'))
+ const assigned=result.names[i]
+ const person=element('div',assigned||'Needs cover',assigned?'':'gap')
+ const candidates=result.options[i]
+ const reason=assigned?(candidates.length===1?'Only eligible teacher':result.names.filter(n=>n===assigned).length+' cover periods today'):candidates.length?'Check limits or conflicts':'Add a free '+l.subject+' teacher'
+ person.append(element('div',reason,'sub'))
+ row.append(element('div','P'+l.period,'period'),title,person)
+ out.append(row)
+ roster.push([l.period,l.group,l.subject,assigned||'UNFILLED'])
+ })
+ const details=element('details','')
+ const list=element('ol','')
+ const counts=teachers.map(t=>t.name+' '+result.names.filter(n=>n===t.name).length+'/'+t.limit).join(' · ')
+ for(const line of ['Filtered by subject, period and absences. '+away.size+' unavailable.', 'Searched scarce lessons first. Explored '+result.visits+' states. '+(result.capped?'Search budget reached. Showing best found.':'Search complete.'),'Maximized coverage, then prioritized '+$('goal').value.toLowerCase()+'.','Checked availability, conflicts and daily limits. '+counts]) list.append(element('li',line))
+ details.append(element('summary','How the agent decided'),list)
+ out.append(details)
+ $('export').disabled=false
+ }catch(e){$('error').textContent=e.message;$('out').textContent='Fix the day sheet to calculate cover.'}
+}
+function sample(){
+ $('classes').value='1, 7A, Maths\n1, 8B, Physics\n2, 7A, Maths\n3, 9C, English\n4, 8B, Physics'
+ $('people').value='Mira, Maths Physics, 1 2 4, 2\nKabir, Maths, 1 2, 2\nTara, English, 2 3, 1\nDev, Physics, 3 4, 1\nNoor, English Maths, 2 3, 2'
+ away.clear()
+ $('goal').selectedIndex=0
+ plan()
+}
+$('export').onclick=()=>{
+ const file=new Blob([roster.map(row=>row.join(',')).join('\r\n')],{type:'text/csv'})
+ const a=element('a','')
+ a.href=URL.createObjectURL(file)
+ a.download='cover-plan.csv'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('reset').onclick=sample
+$('run').onclick=plan
+$('goal').onchange=plan
+for(const id of ['classes','people']) $(id).oninput=clearPlan
+sample()
+</script>
+</html>
